@@ -171,6 +171,23 @@ app.post('/api/admin/login', async (request, reply) => {
   return { token };
 });
 
+function isValidHttpUrl(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    return false;
+  }
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function parsePositiveId(raw) {
+  const num = Number(raw);
+  return Number.isInteger(num) && num >= 1 ? num : null;
+}
+
 const EDITABLE_SETTING_KEYS = [
   'interval_seconds',
   'timeout_ms',
@@ -234,6 +251,106 @@ app.put('/api/admin/settings', { preHandler: adminOnly }, async (request, reply)
   } finally {
     client.release();
   }
+});
+
+app.get('/api/admin/targets', { preHandler: adminOnly }, async () => {
+  const { rows } = await pool.query(
+    'SELECT id, name, health_url, enabled FROM targets ORDER BY id ASC'
+  );
+  return rows;
+});
+
+app.post('/api/admin/targets', { preHandler: adminOnly }, async (request, reply) => {
+  const body = request.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return reply.code(400).send({ error: 'Request body must be a JSON object' });
+  }
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  if (!name) {
+    return reply.code(400).send({ error: 'name is required' });
+  }
+  if (!isValidHttpUrl(body.health_url)) {
+    return reply.code(400).send({ error: 'health_url must be a valid http(s) URL' });
+  }
+  if (body.enabled !== undefined && typeof body.enabled !== 'boolean') {
+    return reply.code(400).send({ error: 'enabled must be a boolean' });
+  }
+  const enabled = body.enabled ?? true;
+  const { rows } = await pool.query(
+    `INSERT INTO targets (name, health_url, enabled)
+     VALUES ($1, $2, $3)
+     RETURNING id, name, health_url, enabled`,
+    [name, body.health_url, enabled]
+  );
+  return reply.code(201).send(rows[0]);
+});
+
+app.put('/api/admin/targets/:id', { preHandler: adminOnly }, async (request, reply) => {
+  const id = parsePositiveId(request.params?.id);
+  if (!id) {
+    return reply.code(400).send({ error: 'Invalid target id' });
+  }
+  const body = request.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return reply.code(400).send({ error: 'Request body must be a JSON object' });
+  }
+
+  const updates = [];
+  const values = [];
+
+  if (body.name !== undefined) {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name) {
+      return reply.code(400).send({ error: 'name must be a non-empty string' });
+    }
+    values.push(name);
+    updates.push(`name = $${values.length}`);
+  }
+  if (body.health_url !== undefined) {
+    if (!isValidHttpUrl(body.health_url)) {
+      return reply.code(400).send({ error: 'health_url must be a valid http(s) URL' });
+    }
+    values.push(body.health_url);
+    updates.push(`health_url = $${values.length}`);
+  }
+  if (body.enabled !== undefined) {
+    if (typeof body.enabled !== 'boolean') {
+      return reply.code(400).send({ error: 'enabled must be a boolean' });
+    }
+    values.push(body.enabled);
+    updates.push(`enabled = $${values.length}`);
+  }
+
+  if (updates.length === 0) {
+    return reply.code(400).send({ error: 'No updatable fields provided' });
+  }
+
+  values.push(id);
+  const { rows } = await pool.query(
+    `UPDATE targets SET ${updates.join(', ')}
+     WHERE id = $${values.length}
+     RETURNING id, name, health_url, enabled`,
+    values
+  );
+  if (rows.length === 0) {
+    return reply.code(404).send({ error: 'Target not found' });
+  }
+  return rows[0];
+});
+
+app.delete('/api/admin/targets/:id', { preHandler: adminOnly }, async (request, reply) => {
+  const id = parsePositiveId(request.params?.id);
+  if (!id) {
+    return reply.code(400).send({ error: 'Invalid target id' });
+  }
+  const { rows } = await pool.query(
+    'DELETE FROM targets WHERE id = $1 RETURNING id',
+    [id]
+  );
+  if (rows.length === 0) {
+    return reply.code(404).send({ error: 'Target not found' });
+  }
+  return { deleted: rows[0].id };
 });
 
 const shutdown = async () => {
