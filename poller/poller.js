@@ -56,40 +56,64 @@ export async function checkOne(target, timeoutMs) {
   }
 }
 
+function parsePositiveInt(val, fallback) {
+  const num = typeof val === 'number' ? val : Number.parseInt(String(val), 10);
+  return Number.isInteger(num) && num >= 1 ? num : fallback;
+}
+
+async function loadSettings() {
+  const { rows } = await pool.query(
+    "SELECT key, value FROM settings WHERE key IN ('interval_seconds', 'timeout_ms')"
+  );
+  const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  return {
+    intervalSeconds: parsePositiveInt(map.interval_seconds, DEFAULT_INTERVAL_SECONDS),
+    timeoutMs: parsePositiveInt(map.timeout_ms, DEFAULT_TIMEOUT_MS),
+  };
+}
+
 async function cycle() {
+  const { intervalSeconds, timeoutMs } = await loadSettings();
   const checkedAt = new Date();
   const { rows: targets } = await pool.query(
     'SELECT id, name, health_url FROM targets WHERE enabled = true ORDER BY id ASC'
   );
 
-  if (targets.length === 0) {
-    return;
+  if (targets.length > 0) {
+    const results = await Promise.all(
+      targets.map((target) => checkOne(target, timeoutMs))
+    );
+
+    const values = [];
+    const placeholders = results.map((r, idx) => {
+      const base = idx * 7;
+      values.push(
+        r.targetId,
+        checkedAt,
+        r.ok,
+        r.httpStatus,
+        r.latencyMs,
+        r.error,
+        r.servedBy
+      );
+      return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7})`;
+    });
+
+    await pool.query(
+      `INSERT INTO checks (target_id, checked_at, ok, http_status, latency_ms, error, served_by)
+       VALUES ${placeholders.join(', ')}`,
+      values
+    );
   }
 
-  const results = await Promise.all(
-    targets.map((target) => checkOne(target, DEFAULT_TIMEOUT_MS))
-  );
-
-  const values = [];
-  const placeholders = results.map((r, idx) => {
-    const base = idx * 7;
-    values.push(
-      r.targetId,
-      checkedAt,
-      r.ok,
-      r.httpStatus,
-      r.latencyMs,
-      r.error,
-      r.servedBy
-    );
-    return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7})`;
-  });
-
   await pool.query(
-    `INSERT INTO checks (target_id, checked_at, ok, http_status, latency_ms, error, served_by)
-     VALUES ${placeholders.join(', ')}`,
-    values
+    `INSERT INTO settings (key, value)
+     VALUES ('last_cycle_at', to_jsonb($1::text))
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [new Date().toISOString()]
   );
+
+  return intervalSeconds;
 }
 
 function sleep(ms) {
@@ -127,16 +151,17 @@ async function main() {
     console.error('unexpected pg pool error:', err);
   });
 
+  let intervalSeconds = DEFAULT_INTERVAL_SECONDS;
   while (!stopping) {
     const cycleStart = Date.now();
     try {
-      await cycle();
+      intervalSeconds = await cycle();
     } catch (err) {
       console.error('poller cycle failed:', err);
     }
     if (stopping) break;
     const elapsedMs = Date.now() - cycleStart;
-    const delayMs = Math.max(1000, DEFAULT_INTERVAL_SECONDS * 1000 - elapsedMs);
+    const delayMs = Math.max(1000, intervalSeconds * 1000 - elapsedMs);
     await sleep(delayMs);
   }
   await pool.end();
