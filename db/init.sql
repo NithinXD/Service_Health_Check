@@ -1,0 +1,1 @@
+-- Placeholder initialization script (schema and seed implemented in T0.2)
