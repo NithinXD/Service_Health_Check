@@ -10,6 +10,12 @@ x-api-base: &api-base
   depends_on:
     db:
       condition: service_healthy
+  healthcheck:
+    test: ["CMD", "node", "-e", "const s=require('net').connect(3000,'127.0.0.1',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1));"]
+    interval: 2s
+    timeout: 2s
+    retries: 10
+    start_period: 2s
 
 services:
   db:
@@ -51,9 +57,12 @@ services:
     image: nginx:alpine
     restart: always
     depends_on:
-      - api1
-      - api2
-      - api3
+      api1:
+        condition: service_healthy
+      api2:
+        condition: service_healthy
+      api3:
+        condition: service_healthy
     ports:
       - "${NGINX_PORT:-8081}:80"
     volumes:
