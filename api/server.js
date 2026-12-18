@@ -171,8 +171,69 @@ app.post('/api/admin/login', async (request, reply) => {
   return { token };
 });
 
+const EDITABLE_SETTING_KEYS = [
+  'interval_seconds',
+  'timeout_ms',
+  'retention_days',
+  'failure_threshold',
+];
+
+async function fetchEditableSettings(client = pool) {
+  const { rows } = await client.query(
+    'SELECT key, value FROM settings WHERE key = ANY($1::text[])',
+    [EDITABLE_SETTING_KEYS]
+  );
+  const out = {};
+  for (const row of rows) {
+    out[row.key] = Number(row.value);
+  }
+  return out;
+}
+
 app.get('/api/admin/settings', { preHandler: adminOnly }, async () => {
-  return { status: 'ok' };
+  return fetchEditableSettings();
+});
+
+app.put('/api/admin/settings', { preHandler: adminOnly }, async (request, reply) => {
+  const body = request.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return reply.code(400).send({ error: 'Request body must be a JSON object' });
+  }
+
+  const entries = Object.entries(body);
+  if (entries.length === 0) {
+    return reply.code(400).send({ error: 'At least one setting key is required' });
+  }
+
+  for (const [key, val] of entries) {
+    if (!EDITABLE_SETTING_KEYS.includes(key)) {
+      return reply.code(400).send({ error: `Unknown setting key: ${key}` });
+    }
+    if (typeof val !== 'number' || !Number.isInteger(val) || val < 1) {
+      return reply.code(400).send({ error: `${key} must be an integer >= 1` });
+    }
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const [key, val] of entries) {
+      await client.query(
+        `INSERT INTO settings (key, value)
+         VALUES ($1, to_jsonb($2::int))
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [key, val]
+      );
+    }
+    const updated = await fetchEditableSettings(client);
+    await client.query('COMMIT');
+    return updated;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 });
 
 const shutdown = async () => {
