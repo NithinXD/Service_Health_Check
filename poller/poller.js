@@ -1,25 +1,12 @@
+import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 
 const { Pool } = pg;
 
-const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) {
-  throw new Error('DATABASE_URL environment variable is required');
-}
-
 const DEFAULT_INTERVAL_SECONDS = 60;
 const DEFAULT_TIMEOUT_MS = 5000;
 
-const pool = new Pool({
-  connectionString: databaseUrl,
-  max: 5,
-  connectionTimeoutMillis: 2000,
-});
-
-pool.on('error', (err) => {
-  console.error('unexpected pg pool error:', err);
-});
-
+let pool = null;
 let stopping = false;
 let sleepController = null;
 
@@ -30,6 +17,9 @@ function formatErrorName(err) {
   }
   if (err.cause?.code) {
     return String(err.cause.code);
+  }
+  if (Array.isArray(err.cause?.errors) && err.cause.errors[0]?.code) {
+    return String(err.cause.errors[0].code);
   }
   return err.name || 'Error';
 }
@@ -122,6 +112,21 @@ function sleep(ms) {
 }
 
 async function main() {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) {
+    throw new Error('DATABASE_URL environment variable is required');
+  }
+
+  pool = new Pool({
+    connectionString: databaseUrl,
+    max: 5,
+    connectionTimeoutMillis: 2000,
+  });
+
+  pool.on('error', (err) => {
+    console.error('unexpected pg pool error:', err);
+  });
+
   while (!stopping) {
     const cycleStart = Date.now();
     try {
@@ -137,12 +142,14 @@ async function main() {
   await pool.end();
 }
 
-const shutdown = () => {
-  stopping = true;
-  sleepController?.abort();
-};
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const shutdown = () => {
+    stopping = true;
+    sleepController?.abort();
+  };
 
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 
-await main();
+  await main();
+}
