@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Uptime Monitor — Admin</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #16a34a;
+      --green-bg: rgba(22, 163, 74, 0.16);
+      --red: #dc2626;
+      --red-bg: rgba(220, 38, 38, 0.16);
+      --amber: #d97706;
+      --amber-bg: rgba(217, 119, 6, 0.16);
+      --grey: #64748b;
+      --grey-bg: rgba(100, 116, 139, 0.18);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 32px 20px 48px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      font-weight: 700;
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+
+    a:hover { text-decoration: underline; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 24px;
+      margin-bottom: 20px;
+    }
+
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+
+    .hint {
+      margin: 0 0 14px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .form-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: flex-end;
+    }
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    input[type="text"],
+    input[type="url"],
+    input[type="password"],
+    input[type="number"] {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.92rem;
+      min-width: 160px;
+    }
+
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      background: #334155;
+      color: var(--text);
+    }
+
+    button.primary {
+      background: #0284c7;
+      border-color: #0284c7;
+    }
+
+    button.warn {
+      background: var(--amber-bg);
+      border-color: var(--amber);
+      color: #fcd34d;
+    }
+
+    button.danger {
+      background: var(--red-bg);
+      border-color: var(--red);
+      color: #fca5a5;
+    }
+
+    button.small {
+      padding: 5px 10px;
+      font-size: 0.8rem;
+    }
+
+    .msg {
+      margin-top: 10px;
+      font-size: 0.88rem;
+      min-height: 1.2em;
+    }
+
+    .msg.error { color: #fca5a5; }
+    .msg.ok { color: #86efac; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    th {
+      color: var(--muted);
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+
+    .pill.enabled {
+      background: var(--green-bg);
+      color: #86efac;
+      border: 1px solid var(--green);
+    }
+
+    .pill.disabled {
+      background: var(--grey-bg);
+      color: #cbd5e1;
+      border: 1px solid var(--grey);
+    }
+
+    .actions-cell {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>Uptime Monitor Admin</h1>
+      <div class="nav-actions">
+        <a href="/">← Public Dashboard</a>
+        <button id="logout-btn" type="button" hidden>Log out</button>
+      </div>
+    </header>
+
+    <section id="login-card" class="card">
+      <h2>Admin Login</h2>
+      <p class="hint">Session token is kept in memory only and clears when you close or reload the tab.</p>
+      <form id="login-form" class="form-row">
+        <label>
+          Admin Password
+          <input id="login-password" type="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit" class="primary">Log in</button>
+      </form>
+      <div id="login-msg" class="msg" role="status"></div>
+    </section>
+
+    <div id="admin-panel" hidden>
+      <section class="card">
+        <h2>Poller &amp; Retention Settings</h2>
+        <form id="settings-form">
+          <div class="form-grid">
+            <label>
+              Check Interval (seconds)
+              <input id="set-interval" name="interval_seconds" type="number" min="1" step="1" required>
+            </label>
+            <label>
+              Request Timeout (ms)
+              <input id="set-timeout" name="timeout_ms" type="number" min="1" step="1" required>
+            </label>
+            <label>
+              Retention (days)
+              <input id="set-retention" name="retention_days" type="number" min="1" step="1" required>
+            </label>
+            <label>
+              Failure Threshold (checks)
+              <input id="set-threshold" name="failure_threshold" type="number" min="1" step="1" required>
+            </label>
+          </div>
+          <button type="submit" class="primary">Save Settings</button>
+          <div id="settings-msg" class="msg" role="status"></div>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Monitored Targets</h2>
+        <p class="hint">Prefer <strong>Disable</strong> to pause checks while preserving history. Deleting a target permanently deletes its check history.</p>
+
+        <form id="add-target-form" class="form-row" style="margin-bottom: 18px;">
+          <label>
+            Name
+            <input id="new-target-name" type="text" placeholder="service-edge" required>
+          </label>
+          <label style="flex: 1; min-width: 240px;">
+            Health URL (http/https)
+            <input id="new-target-url" type="url" placeholder="https://example.com/health" required style="width: 100%;">
+          </label>
+          <button type="submit" class="primary">Add Target</button>
+        </form>
+        <div id="targets-msg" class="msg" role="status" style="margin-top: 0; margin-bottom: 12px;"></div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Name</th>
+              <th>Health URL</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="targets-body"></tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    // Token is kept strictly in memory (never persisted to localStorage or sessionStorage).
+    let authToken = null;
+    let targetsCache = [];
+    let editingTargetId = null;
+    let pendingDeleteId = null;
+
+    const loginCardEl = document.getElementById('login-card');
+    const adminPanelEl = document.getElementById('admin-panel');
+    const logoutBtnEl = document.getElementById('logout-btn');
+    const loginFormEl = document.getElementById('login-form');
+    const loginPasswordEl = document.getElementById('login-password');
+    const loginMsgEl = document.getElementById('login-msg');
+
+    const settingsFormEl = document.getElementById('settings-form');
+    const settingsMsgEl = document.getElementById('settings-msg');
+    const setIntervalEl = document.getElementById('set-interval');
+    const setTimeoutEl = document.getElementById('set-timeout');
+    const setRetentionEl = document.getElementById('set-retention');
+    const setThresholdEl = document.getElementById('set-threshold');
+
+    const addTargetFormEl = document.getElementById('add-target-form');
+    const newTargetNameEl = document.getElementById('new-target-name');
+    const newTargetUrlEl = document.getElementById('new-target-url');
+    const targetsMsgEl = document.getElementById('targets-msg');
+    const targetsBodyEl = document.getElementById('targets-body');
+
+    function setMessage(el, text, kind = '') {
+      el.textContent = text;
+      el.className = kind ? `msg ${kind}` : 'msg';
+    }
+
+    function showLoggedOut(message = '') {
+      authToken = null;
+      editingTargetId = null;
+      pendingDeleteId = null;
+      loginCardEl.hidden = false;
+      adminPanelEl.hidden = true;
+      logoutBtnEl.hidden = true;
+      if (message) {
+        setMessage(loginMsgEl, message, 'error');
+      } else {
+        setMessage(loginMsgEl, '');
+      }
+    }
+
+    function showLoggedIn() {
+      loginCardEl.hidden = true;
+      adminPanelEl.hidden = false;
+      logoutBtnEl.hidden = false;
+      setMessage(loginMsgEl, '');
+    }
+
+    async function adminFetch(path, options = {}) {
+      const headers = Object.assign({}, options.headers || {});
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+      if (options.body !== undefined && !headers['Content-Type']) {
+        headers['Content-Type'] = 'application/json';
+      }
+      const res = await fetch(path, { ...options, headers, cache: 'no-store' });
+      if (res.status === 401) {
+        showLoggedOut('Session expired or unauthorized. Please log in again.');
+        throw new Error('Unauthorized');
+      }
+      return res;
+    }
+
+    async function loadSettings() {
+      const res = await adminFetch('/api/admin/settings');
+      if (!res.ok) throw new Error(`Failed to load settings (${res.status})`);
+      const data = await res.json();
+      setIntervalEl.value = String(data.interval_seconds ?? '');
+      setTimeoutEl.value = String(data.timeout_ms ?? '');
+      setRetentionEl.value = String(data.retention_days ?? '');
+      setThresholdEl.value = String(data.failure_threshold ?? '');
+    }
+
+    function renderTargets(targets) {
+      targetsBodyEl.innerHTML = '';
+      for (const t of targets) {
+        const tr = document.createElement('tr');
+        tr.dataset.targetId = String(t.id);
+
+        const tdId = document.createElement('td');
+        tdId.textContent = String(t.id);
+
+        const tdName = document.createElement('td');
+        const tdUrl = document.createElement('td');
+
+        let editNameInput = null;
+        let editUrlInput = null;
+
+        if (editingTargetId === t.id) {
+          editNameInput = document.createElement('input');
+          editNameInput.type = 'text';
+          editNameInput.value = t.name;
+          tdName.appendChild(editNameInput);
+
+          editUrlInput = document.createElement('input');
+          editUrlInput.type = 'url';
+          editUrlInput.value = t.health_url;
+          tdUrl.appendChild(editUrlInput);
+        } else {
+          tdName.textContent = t.name;
+          tdUrl.textContent = t.health_url;
+        }
+
+        const tdStatus = document.createElement('td');
+        const pill = document.createElement('span');
+        pill.className = t.enabled ? 'pill enabled' : 'pill disabled';
+        pill.textContent = t.enabled ? 'Enabled' : 'Disabled';
+        tdStatus.appendChild(pill);
+
+        const tdActions = document.createElement('td');
+        tdActions.className = 'actions-cell';
+
+        if (editingTargetId === t.id) {
+          const saveBtn = document.createElement('button');
+          saveBtn.type = 'button';
+          saveBtn.className = 'small primary';
+          saveBtn.textContent = 'Save';
+          saveBtn.addEventListener('click', () =>
+            updateTarget(t.id, { name: editNameInput.value, health_url: editUrlInput.value })
+          );
+
+          const cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.className = 'small';
+          cancelBtn.textContent = 'Cancel';
+          cancelBtn.addEventListener('click', () => {
+            editingTargetId = null;
+            renderTargets(targetsCache);
+          });
+
+          tdActions.append(saveBtn, cancelBtn);
+        } else {
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'small';
+          editBtn.textContent = 'Edit';
+          editBtn.addEventListener('click', () => {
+            editingTargetId = t.id;
+            pendingDeleteId = null;
+            renderTargets(targetsCache);
+          });
+
+          const toggleBtn = document.createElement('button');
+          toggleBtn.type = 'button';
+          toggleBtn.className = t.enabled ? 'small warn' : 'small primary';
+          toggleBtn.textContent = t.enabled ? 'Disable' : 'Enable';
+          toggleBtn.addEventListener('click', () =>
+            updateTarget(t.id, { enabled: !t.enabled })
+          );
+
+          tdActions.append(editBtn, toggleBtn);
+
+          if (pendingDeleteId === t.id) {
+            const confirmDelBtn = document.createElement('button');
+            confirmDelBtn.type = 'button';
+            confirmDelBtn.className = 'small danger';
+            confirmDelBtn.textContent = 'Confirm Delete';
+            confirmDelBtn.addEventListener('click', () => deleteTarget(t.id));
+
+            const cancelDelBtn = document.createElement('button');
+            cancelDelBtn.type = 'button';
+            cancelDelBtn.className = 'small';
+            cancelDelBtn.textContent = 'Cancel';
+            cancelDelBtn.addEventListener('click', () => {
+              pendingDeleteId = null;
+              renderTargets(targetsCache);
+            });
+
+            tdActions.append(confirmDelBtn, cancelDelBtn);
+          } else {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'small danger';
+            delBtn.textContent = 'Delete';
+            delBtn.addEventListener('click', () => {
+              pendingDeleteId = t.id;
+              editingTargetId = null;
+              renderTargets(targetsCache);
+            });
+            tdActions.appendChild(delBtn);
+          }
+        }
+
+        tr.append(tdId, tdName, tdUrl, tdStatus, tdActions);
+        targetsBodyEl.appendChild(tr);
+      }
+    }
+
+    async function loadTargets() {
+      const res = await adminFetch('/api/admin/targets');
+      if (!res.ok) throw new Error(`Failed to load targets (${res.status})`);
+      targetsCache = await res.json();
+      renderTargets(targetsCache);
+    }
+
+    async function updateTarget(id, payload) {
+      try {
+        setMessage(targetsMsgEl, '');
+        const res = await adminFetch(`/api/admin/targets/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMessage(targetsMsgEl, data.error || `Update failed (${res.status})`, 'error');
+          return;
+        }
+        editingTargetId = null;
+        pendingDeleteId = null;
+        setMessage(targetsMsgEl, `Updated target #${id}.`, 'ok');
+        await loadTargets();
+      } catch (err) {
+        if (err.message !== 'Unauthorized') {
+          setMessage(targetsMsgEl, err.message, 'error');
+        }
+      }
+    }
+
+    async function deleteTarget(id) {
+      try {
+        setMessage(targetsMsgEl, '');
+        const res = await adminFetch(`/api/admin/targets/${id}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!res.ok) {
+          setMessage(targetsMsgEl, data.error || `Delete failed (${res.status})`, 'error');
+          return;
+        }
+        pendingDeleteId = null;
+        setMessage(targetsMsgEl, `Deleted target #${id} and its history.`, 'ok');
+        await loadTargets();
+      } catch (err) {
+        if (err.message !== 'Unauthorized') {
+          setMessage(targetsMsgEl, err.message, 'error');
+        }
+      }
+    }
+
+    loginFormEl.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setMessage(loginMsgEl, '');
+      try {
+        const res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: loginPasswordEl.value }),
+          cache: 'no-store',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.token) {
+          setMessage(loginMsgEl, data.error || `Login failed (HTTP ${res.status})`, 'error');
+          return;
+        }
+        authToken = data.token;
+        loginPasswordEl.value = '';
+        showLoggedIn();
+        await Promise.all([loadSettings(), loadTargets()]);
+      } catch (err) {
+        setMessage(loginMsgEl, `Login error: ${err.message}`, 'error');
+      }
+    });
+
+    logoutBtnEl.addEventListener('click', () => showLoggedOut());
+
+    settingsFormEl.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setMessage(settingsMsgEl, '');
+      const payload = {
+        interval_seconds: Number.parseInt(setIntervalEl.value, 10),
+        timeout_ms: Number.parseInt(setTimeoutEl.value, 10),
+        retention_days: Number.parseInt(setRetentionEl.value, 10),
+        failure_threshold: Number.parseInt(setThresholdEl.value, 10),
+      };
+      try {
+        const res = await adminFetch('/api/admin/settings', {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMessage(settingsMsgEl, data.error || `Failed (${res.status})`, 'error');
+          return;
+        }
+        setMessage(settingsMsgEl, 'Settings saved.', 'ok');
+      } catch (err) {
+        if (err.message !== 'Unauthorized') {
+          setMessage(settingsMsgEl, err.message, 'error');
+        }
+      }
+    });
+
+    addTargetFormEl.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      setMessage(targetsMsgEl, '');
+      try {
+        const res = await adminFetch('/api/admin/targets', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: newTargetNameEl.value.trim(),
+            health_url: newTargetUrlEl.value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMessage(targetsMsgEl, data.error || `Create failed (${res.status})`, 'error');
+          return;
+        }
+        newTargetNameEl.value = '';
+        newTargetUrlEl.value = '';
+        setMessage(targetsMsgEl, `Added target "${data.name}".`, 'ok');
+        await loadTargets();
+      } catch (err) {
+        if (err.message !== 'Unauthorized') {
+          setMessage(targetsMsgEl, err.message, 'error');
+        }
+      }
+    });
+  </script>
+</body>
+</html>

@@ -308,7 +308,10 @@
   <main class="container">
     <header>
       <h1>Service Uptime Monitor</h1>
-      <div class="meta" id="refresh-meta">Loading... · Auto-refresh every 60s</div>
+      <div style="display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;">
+        <div class="meta" id="refresh-meta">Loading... · Auto-refresh every 60s</div>
+        <a href="/admin.html" style="color:#38bdf8;text-decoration:none;font-size:0.875rem;">Admin</a>
+      </div>
     </header>
 
     <div id="poller-warning" class="warning-banner" role="alert"></div>
