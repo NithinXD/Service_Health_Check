@@ -26,6 +26,17 @@ pool.on('error', (err) => {
 
 const app = Fastify({ logger: true });
 
+function parseBoundedInt(raw, defaultValue, minValue, maxValue) {
+  if (raw === undefined || raw === null || raw === '') {
+    return defaultValue;
+  }
+  const parsed = Number.parseInt(String(raw), 10);
+  if (!Number.isFinite(parsed)) {
+    return defaultValue;
+  }
+  return Math.min(Math.max(parsed, minValue), maxValue);
+}
+
 app.get('/health', async (request, reply) => {
   reply.header('X-Served-By', serverName);
   try {
@@ -75,6 +86,28 @@ app.get('/api/status/current', async () => {
     poller_last_cycle: pollerLastCycle,
     targets,
   };
+});
+
+app.get('/api/status/daily', async (request) => {
+  const days = parseBoundedInt(request.query?.days, 30, 1, 365);
+  const result = await pool.query(
+    `
+      SELECT
+        t.name,
+        to_char((c.checked_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS day,
+        COUNT(*) FILTER (WHERE NOT c.ok)::int AS failed,
+        COUNT(*)::int AS total
+      FROM checks c
+      JOIN targets t ON t.id = c.target_id
+      WHERE c.checked_at >= (
+        date_trunc('day', NOW() AT TIME ZONE 'UTC') - (($1::int - 1) * INTERVAL '1 day')
+      ) AT TIME ZONE 'UTC'
+      GROUP BY t.name, (c.checked_at AT TIME ZONE 'UTC')::date
+      ORDER BY day ASC, t.name ASC
+    `,
+    [days]
+  );
+  return result.rows;
 });
 
 const shutdown = async () => {
