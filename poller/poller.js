@@ -5,10 +5,13 @@ const { Pool } = pg;
 
 const DEFAULT_INTERVAL_SECONDS = 60;
 const DEFAULT_TIMEOUT_MS = 5000;
+const DEFAULT_RETENTION_DAYS = 90;
+const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 let pool = null;
 let stopping = false;
 let sleepController = null;
+let lastRetentionAt = 0;
 
 function formatErrorName(err) {
   if (!err) return 'Error';
@@ -63,17 +66,31 @@ function parsePositiveInt(val, fallback) {
 
 async function loadSettings() {
   const { rows } = await pool.query(
-    "SELECT key, value FROM settings WHERE key IN ('interval_seconds', 'timeout_ms')"
+    "SELECT key, value FROM settings WHERE key IN ('interval_seconds', 'timeout_ms', 'retention_days')"
   );
   const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   return {
     intervalSeconds: parsePositiveInt(map.interval_seconds, DEFAULT_INTERVAL_SECONDS),
     timeoutMs: parsePositiveInt(map.timeout_ms, DEFAULT_TIMEOUT_MS),
+    retentionDays: parsePositiveInt(map.retention_days, DEFAULT_RETENTION_DAYS),
   };
 }
 
+async function maybeCleanupRetention(retentionDays) {
+  const now = Date.now();
+  if (lastRetentionAt !== 0 && now - lastRetentionAt < RETENTION_INTERVAL_MS) {
+    return;
+  }
+  await pool.query(
+    "DELETE FROM checks WHERE checked_at < NOW() - ($1::int * INTERVAL '1 day')",
+    [retentionDays]
+  );
+  lastRetentionAt = now;
+}
+
 async function cycle() {
-  const { intervalSeconds, timeoutMs } = await loadSettings();
+  const { intervalSeconds, timeoutMs, retentionDays } = await loadSettings();
+  await maybeCleanupRetention(retentionDays);
   const checkedAt = new Date();
   const { rows: targets } = await pool.query(
     'SELECT id, name, health_url FROM targets WHERE enabled = true ORDER BY id ASC'
