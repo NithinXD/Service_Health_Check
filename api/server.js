@@ -1,16 +1,26 @@
+import crypto from 'node:crypto';
 import Fastify from 'fastify';
+import fastifyJwt from '@fastify/jwt';
 import pg from 'pg';
 
 const { Pool } = pg;
 
 const serverName = process.env.SERVER_NAME;
 const databaseUrl = process.env.DATABASE_URL;
+const jwtSecret = process.env.JWT_SECRET;
+const adminPassword = process.env.ADMIN_PASSWORD;
 
 if (!serverName) {
   throw new Error('SERVER_NAME environment variable is required');
 }
 if (!databaseUrl) {
   throw new Error('DATABASE_URL environment variable is required');
+}
+if (!jwtSecret) {
+  throw new Error('JWT_SECRET environment variable is required');
+}
+if (!adminPassword) {
+  throw new Error('ADMIN_PASSWORD environment variable is required');
 }
 
 const pool = new Pool({
@@ -25,6 +35,28 @@ pool.on('error', (err) => {
 });
 
 const app = Fastify({ logger: true });
+
+await app.register(fastifyJwt, {
+  secret: jwtSecret,
+  sign: { expiresIn: '8h' },
+});
+
+function verifyAdminPassword(candidate) {
+  if (typeof candidate !== 'string' || candidate.length === 0) {
+    return false;
+  }
+  const a = crypto.createHash('sha256').update(candidate).digest();
+  const b = crypto.createHash('sha256').update(adminPassword).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function adminOnly(request, reply) {
+  try {
+    await request.jwtVerify();
+  } catch {
+    return reply.code(401).send({ error: 'Unauthorized' });
+  }
+}
 
 function parseBoundedInt(raw, defaultValue, minValue, maxValue) {
   if (raw === undefined || raw === null || raw === '') {
@@ -128,6 +160,19 @@ app.get('/api/status/served-by', async (request) => {
     [hours]
   );
   return result.rows;
+});
+
+app.post('/api/admin/login', async (request, reply) => {
+  const password = request.body?.password;
+  if (!verifyAdminPassword(password)) {
+    return reply.code(401).send({ error: 'Invalid credentials' });
+  }
+  const token = app.jwt.sign({ role: 'admin' });
+  return { token };
+});
+
+app.get('/api/admin/settings', { preHandler: adminOnly }, async () => {
+  return { status: 'ok' };
 });
 
 const shutdown = async () => {
