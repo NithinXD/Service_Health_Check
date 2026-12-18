@@ -1,3 +1,16 @@
+x-api-env: &api-env
+  DATABASE_URL: postgres://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+
+x-api-base: &api-base
+  build: ./api
+  image: uptime-api:latest
+  restart: always
+  depends_on:
+    db:
+      condition: service_healthy
+
 services:
   db:
     image: postgres:16-alpine
@@ -17,18 +30,22 @@ services:
       start_period: 5s
 
   api1:
-    build: ./api
-    restart: always
-    depends_on:
-      db:
-        condition: service_healthy
+    <<: *api-base
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      <<: *api-env
       SERVER_NAME: server1
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
-    ports:
-      - "3001:3000"
+
+  api2:
+    <<: *api-base
+    environment:
+      <<: *api-env
+      SERVER_NAME: server2
+
+  api3:
+    <<: *api-base
+    environment:
+      <<: *api-env
+      SERVER_NAME: server3
 
 volumes:
   pgdata:
