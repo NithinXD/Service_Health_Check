@@ -197,6 +197,16 @@
       border: 1px solid var(--grey);
     }
 
+    .pill.amber {
+      background: var(--amber-bg);
+      color: #fcd34d;
+      border: 1px solid var(--amber);
+    }
+
+    tr.amber td {
+      background: rgba(217, 119, 6, 0.08);
+    }
+
     .card-header {
       display: flex;
       justify-content: space-between;
@@ -330,6 +340,24 @@
 
     <div id="grid-tooltip" class="grid-tooltip" role="tooltip"></div>
 
+    <section id="replicas-card" class="card">
+      <div class="card-header">
+        <h2>Replicas Seen (Last 24 Hours)</h2>
+        <span class="card-subtitle">Marks replicas amber when last seen &gt; 10 minutes ago</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Replica</th>
+            <th>Status</th>
+            <th>Checks</th>
+            <th>Last Seen</th>
+          </tr>
+        </thead>
+        <tbody id="replicas-body"></tbody>
+      </table>
+    </section>
+
     <section id="targets-card" class="card" hidden>
       <h2>Monitored Targets</h2>
       <table>
@@ -348,7 +376,10 @@
   </main>
 
   <script>
+    // Configured replica SERVER_NAME values (keep aligned with docker-compose.yml; noted in README.md).
+    const CONFIGURED_REPLICAS = ['server1', 'server2', 'server3'];
     const STALE_POLLER_MS = 3 * 60 * 1000;
+    const REPLICA_STALE_MS = 10 * 60 * 1000;
     const REFRESH_INTERVAL_MS = 60 * 1000;
     const CHECK_INTERVAL_MINUTES = 1;
 
@@ -359,6 +390,7 @@
     const refreshMetaEl = document.getElementById('refresh-meta');
     const dailyGridEl = document.getElementById('daily-grid');
     const gridTooltipEl = document.getElementById('grid-tooltip');
+    const replicasBodyEl = document.getElementById('replicas-body');
     const targetsCardEl = document.getElementById('targets-card');
     const targetsBodyEl = document.getElementById('targets-body');
 
@@ -561,8 +593,81 @@
       }
     }
 
+    function formatAge(ageMs) {
+      if (!Number.isFinite(ageMs) || ageMs < 0) return 'just now';
+      const mins = Math.floor(ageMs / 60000);
+      if (mins < 1) return '<1m ago';
+      if (mins < 60) return `${mins}m ago`;
+      const hours = Math.floor(mins / 60);
+      return `${hours}h ${mins % 60}m ago`;
+    }
+
+    function renderReplicas(rows) {
+      const byName = new Map();
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          byName.set(r.served_by, r);
+        }
+      }
+
+      const names = [...CONFIGURED_REPLICAS];
+      for (const name of byName.keys()) {
+        if (!names.includes(name)) names.push(name);
+      }
+
+      replicasBodyEl.innerHTML = '';
+      for (const name of names) {
+        const row = byName.get(name);
+        const tr = document.createElement('tr');
+        const tdName = document.createElement('td');
+        tdName.textContent = name;
+
+        const tdStatus = document.createElement('td');
+        const pill = document.createElement('span');
+
+        const tdChecks = document.createElement('td');
+        const tdLastSeen = document.createElement('td');
+
+        if (!row) {
+          tr.className = 'replica-row';
+          tr.dataset.replica = name;
+          tr.dataset.state = 'not-seen';
+          pill.className = 'pill unknown';
+          pill.textContent = 'not seen';
+          tdChecks.textContent = '0';
+          tdLastSeen.textContent = 'not seen';
+        } else {
+          const ts = Date.parse(row.last_seen);
+          const ageMs = Number.isNaN(ts) ? Infinity : Date.now() - ts;
+          const isAmber = ageMs > REPLICA_STALE_MS;
+          tr.className = isAmber ? 'replica-row amber' : 'replica-row';
+          tr.dataset.replica = name;
+          tr.dataset.state = isAmber ? 'amber' : 'active';
+          pill.className = isAmber ? 'pill amber' : 'pill up';
+          pill.textContent = isAmber ? 'Stale (>10m)' : 'Active';
+          tdChecks.textContent = String(row.checks);
+          tdLastSeen.textContent = `${formatTimestamp(row.last_seen)} (${formatAge(ageMs)})`;
+        }
+
+        tdStatus.appendChild(pill);
+        tr.append(tdName, tdStatus, tdChecks, tdLastSeen);
+        replicasBodyEl.appendChild(tr);
+      }
+    }
+
+    async function refreshReplicas() {
+      try {
+        const res = await fetch('/api/status/served-by?hours=24', { cache: 'no-store' });
+        if (!res.ok) return;
+        const rows = await res.json();
+        renderReplicas(rows);
+      } catch (_) {
+        // Keep previously rendered replicas table on transient API failure.
+      }
+    }
+
     async function refreshAll() {
-      await Promise.all([refreshStatus(), refreshDaily()]);
+      await Promise.all([refreshStatus(), refreshDaily(), refreshReplicas()]);
     }
 
     refreshAll();
