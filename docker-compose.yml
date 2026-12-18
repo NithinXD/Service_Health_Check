@@ -47,5 +47,18 @@ services:
       <<: *api-env
       SERVER_NAME: server3
 
+  nginx:
+    image: nginx:alpine
+    restart: always
+    depends_on:
+      - api1
+      - api2
+      - api3
+    ports:
+      - "${NGINX_PORT:-8081}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./web:/usr/share/nginx/html:ro
+
 volumes:
   pgdata:
