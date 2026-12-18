@@ -1,0 +1,13 @@
+{
+  "name": "uptime-poller",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "main": "poller.js",
+  "scripts": {
+    "start": "node poller.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.3"
+  }
+}
