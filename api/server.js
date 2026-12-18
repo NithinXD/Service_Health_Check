@@ -84,35 +84,71 @@ app.get('/api/status/current', async () => {
   const [heartbeatResult, targetsResult] = await Promise.all([
     pool.query("SELECT value FROM settings WHERE key = 'last_cycle_at'"),
     pool.query(`
+      WITH threshold AS (
+        SELECT GREATEST(
+          1,
+          COALESCE((SELECT (value)::int FROM settings WHERE key = 'failure_threshold'), 1)
+        ) AS n
+      )
       SELECT
         t.id,
         t.name,
-        c.ok,
-        c.checked_at,
-        c.latency_ms,
-        c.served_by
+        latest.ok AS latest_ok,
+        latest.checked_at,
+        latest.latency_ms,
+        latest.served_by,
+        COALESCE(recent.total_cnt, 0)::int AS recent_cnt,
+        COALESCE(recent.fail_cnt, 0)::int AS recent_fail_cnt,
+        COALESCE(recent.ok_cnt, 0)::int AS recent_ok_cnt,
+        th.n AS threshold_n
       FROM targets t
+      CROSS JOIN threshold th
       LEFT JOIN LATERAL (
         SELECT ok, checked_at, latency_ms, served_by
         FROM checks
         WHERE target_id = t.id
         ORDER BY checked_at DESC, id DESC
         LIMIT 1
-      ) c ON true
+      ) latest ON true
+      LEFT JOIN LATERAL (
+        SELECT
+          COUNT(*) AS total_cnt,
+          COUNT(*) FILTER (WHERE NOT ok) AS fail_cnt,
+          COUNT(*) FILTER (WHERE ok) AS ok_cnt
+        FROM (
+          SELECT ok
+          FROM checks
+          WHERE target_id = t.id
+          ORDER BY checked_at DESC, id DESC
+          LIMIT (SELECT n FROM threshold)
+        ) sub
+      ) recent ON true
       WHERE t.enabled = true
       ORDER BY t.id ASC
     `),
   ]);
 
   const pollerLastCycle = heartbeatResult.rows[0]?.value ?? null;
-  const targets = targetsResult.rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    ok: row.ok ?? null,
-    checked_at: row.checked_at ?? null,
-    latency_ms: row.latency_ms ?? null,
-    served_by: row.served_by ?? null,
-  }));
+  const targets = targetsResult.rows.map((row) => {
+    let ok = null;
+    if (row.recent_cnt > 0) {
+      if (row.latest_ok === true) {
+        ok = true;
+      } else if (row.recent_fail_cnt >= row.threshold_n) {
+        ok = false;
+      } else if (row.recent_ok_cnt > 0) {
+        ok = true;
+      }
+    }
+    return {
+      id: row.id,
+      name: row.name,
+      ok,
+      checked_at: row.checked_at ?? null,
+      latency_ms: row.latency_ms ?? null,
+      served_by: row.served_by ?? null,
+    };
+  });
 
   return {
     poller_last_cycle: pollerLastCycle,
