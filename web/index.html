@@ -2,10 +2,363 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Uptime Monitor</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #16a34a;
+      --green-bg: rgba(22, 163, 74, 0.16);
+      --red: #dc2626;
+      --red-bg: rgba(220, 38, 38, 0.16);
+      --grey: #64748b;
+      --grey-bg: rgba(100, 116, 139, 0.18);
+      --amber: #d97706;
+      --amber-bg: rgba(217, 119, 6, 0.18);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 32px 20px 48px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .meta {
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+
+    .warning-banner {
+      display: none;
+      margin-bottom: 20px;
+      padding: 14px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--amber);
+      background: var(--amber-bg);
+      color: #fde68a;
+      font-weight: 500;
+    }
+
+    .warning-banner.visible {
+      display: block;
+    }
+
+    .status-hero {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      padding: 28px 24px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 2px solid var(--border);
+      margin-bottom: 24px;
+    }
+
+    .status-hero.up {
+      border-color: var(--green);
+      background: linear-gradient(135deg, var(--green-bg), var(--surface) 60%);
+    }
+
+    .status-hero.down {
+      border-color: var(--red);
+      background: linear-gradient(135deg, var(--red-bg), var(--surface) 60%);
+    }
+
+    .status-hero.unknown {
+      border-color: var(--grey);
+      background: linear-gradient(135deg, var(--grey-bg), var(--surface) 60%);
+    }
+
+    .status-dot {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--grey);
+      box-shadow: 0 0 0 6px rgba(100, 116, 139, 0.25);
+    }
+
+    .status-hero.up .status-dot {
+      background: var(--green);
+      box-shadow: 0 0 0 6px rgba(22, 163, 74, 0.25);
+    }
+
+    .status-hero.down .status-dot {
+      background: var(--red);
+      box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.25);
+    }
+
+    .status-title {
+      font-size: 1.5rem;
+      font-weight: 700;
+      margin: 0 0 4px;
+    }
+
+    .status-detail {
+      font-size: 0.925rem;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 24px;
+      margin-bottom: 20px;
+    }
+
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .pill.up {
+      background: var(--green-bg);
+      color: #86efac;
+      border: 1px solid var(--green);
+    }
+
+    .pill.down {
+      background: var(--red-bg);
+      color: #fca5a5;
+      border: 1px solid var(--red);
+    }
+
+    .pill.unknown {
+      background: var(--grey-bg);
+      color: #cbd5e1;
+      border: 1px solid var(--grey);
+    }
+  </style>
 </head>
 <body>
-  <h1>Uptime Monitor</h1>
-  <p>Dashboard coming in Epic 4.</p>
+  <main class="container">
+    <header>
+      <h1>Service Uptime Monitor</h1>
+      <div class="meta" id="refresh-meta">Loading... · Auto-refresh every 60s</div>
+    </header>
+
+    <div id="poller-warning" class="warning-banner" role="alert"></div>
+
+    <section id="status-hero" class="status-hero unknown" aria-live="polite">
+      <div class="status-dot" aria-hidden="true"></div>
+      <div>
+        <h2 id="status-title" class="status-title">Checking service status...</h2>
+        <p id="status-detail" class="status-detail">Fetching current check results.</p>
+      </div>
+    </section>
+
+    <section id="targets-card" class="card" hidden>
+      <h2>Monitored Targets</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Status</th>
+            <th>Last Check</th>
+            <th>Latency</th>
+            <th>Served By</th>
+          </tr>
+        </thead>
+        <tbody id="targets-body"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    const STALE_POLLER_MS = 3 * 60 * 1000;
+    const REFRESH_INTERVAL_MS = 60 * 1000;
+
+    const statusHeroEl = document.getElementById('status-hero');
+    const statusTitleEl = document.getElementById('status-title');
+    const statusDetailEl = document.getElementById('status-detail');
+    const pollerWarningEl = document.getElementById('poller-warning');
+    const refreshMetaEl = document.getElementById('refresh-meta');
+    const targetsCardEl = document.getElementById('targets-card');
+    const targetsBodyEl = document.getElementById('targets-body');
+
+    function formatTimestamp(iso) {
+      if (!iso) return 'never';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return String(iso);
+      return d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+    }
+
+    function setHeroState(state, title, detail) {
+      statusHeroEl.className = `status-hero ${state}`;
+      statusTitleEl.textContent = title;
+      statusDetailEl.textContent = detail;
+    }
+
+    function updatePollerWarning(pollerLastCycle) {
+      if (!pollerLastCycle) {
+        pollerWarningEl.textContent = 'Warning: Poller heartbeat is missing. Monitoring checks may not be running.';
+        pollerWarningEl.classList.add('visible');
+        return;
+      }
+      const ts = Date.parse(pollerLastCycle);
+      if (Number.isNaN(ts)) {
+        pollerWarningEl.textContent = 'Warning: Poller heartbeat timestamp is invalid.';
+        pollerWarningEl.classList.add('visible');
+        return;
+      }
+      const ageMs = Date.now() - ts;
+      if (ageMs > STALE_POLLER_MS) {
+        const mins = Math.floor(ageMs / 60000);
+        pollerWarningEl.textContent = `Warning: Poller heartbeat is stale (last cycle ${mins}m ago at ${formatTimestamp(pollerLastCycle)}).`;
+        pollerWarningEl.classList.add('visible');
+      } else {
+        pollerWarningEl.textContent = '';
+        pollerWarningEl.classList.remove('visible');
+      }
+    }
+
+    function renderTargetsTable(targets) {
+      if (!Array.isArray(targets) || targets.length <= 1) {
+        targetsCardEl.hidden = true;
+        targetsBodyEl.innerHTML = '';
+        return;
+      }
+      targetsCardEl.hidden = false;
+      targetsBodyEl.innerHTML = '';
+      for (const t of targets) {
+        const tr = document.createElement('tr');
+        const state = t.ok === true ? 'up' : t.ok === false ? 'down' : 'unknown';
+        const label = t.ok === true ? 'Up' : t.ok === false ? 'Down' : 'Unknown';
+
+        const tdName = document.createElement('td');
+        tdName.textContent = t.name;
+
+        const tdStatus = document.createElement('td');
+        const pill = document.createElement('span');
+        pill.className = `pill ${state}`;
+        pill.textContent = label;
+        tdStatus.appendChild(pill);
+
+        const tdChecked = document.createElement('td');
+        tdChecked.textContent = formatTimestamp(t.checked_at);
+
+        const tdLatency = document.createElement('td');
+        tdLatency.textContent = t.latency_ms != null ? `${t.latency_ms} ms` : '—';
+
+        const tdServed = document.createElement('td');
+        tdServed.textContent = t.served_by || '—';
+
+        tr.append(tdName, tdStatus, tdChecked, tdLatency, tdServed);
+        targetsBodyEl.appendChild(tr);
+      }
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/status/current', { cache: 'no-store' });
+        if (!res.ok) {
+          setHeroState('down', 'Service Down', `Status API returned HTTP ${res.status}.`);
+          pollerWarningEl.classList.remove('visible');
+          renderTargetsTable([]);
+          refreshMetaEl.textContent = `Updated ${formatTimestamp(new Date().toISOString())} · Auto-refresh every 60s`;
+          return;
+        }
+        const data = await res.json();
+        updatePollerWarning(data.poller_last_cycle);
+
+        const targets = Array.isArray(data.targets) ? data.targets : [];
+        const primary = targets.find((t) => t.name === 'service') || targets[0] || null;
+
+        if (!primary || primary.ok === null) {
+          setHeroState('unknown', 'Status Unknown', 'No checks recorded yet for the service target.');
+        } else if (primary.ok === true) {
+          const latency = primary.latency_ms != null ? `${primary.latency_ms} ms` : 'n/a';
+          const replica = primary.served_by || 'unknown';
+          setHeroState(
+            'up',
+            'Service Up',
+            `Last check passed at ${formatTimestamp(primary.checked_at)} (${latency}, served by ${replica}).`
+          );
+        } else {
+          setHeroState(
+            'down',
+            'Service Down',
+            `Last check failed at ${formatTimestamp(primary.checked_at)}.`
+          );
+        }
+
+        renderTargetsTable(targets);
+        refreshMetaEl.textContent = `Last heartbeat: ${formatTimestamp(data.poller_last_cycle)} · Auto-refresh every 60s`;
+      } catch (err) {
+        setHeroState('down', 'Service Down', `Unable to reach status API (${err.message}).`);
+        renderTargetsTable([]);
+      }
+    }
+
+    refreshStatus();
+    setInterval(refreshStatus, REFRESH_INTERVAL_MS);
+  </script>
 </body>
 </html>
