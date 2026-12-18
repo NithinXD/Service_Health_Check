@@ -37,6 +37,46 @@ app.get('/health', async (request, reply) => {
   }
 });
 
+app.get('/api/status/current', async () => {
+  const [heartbeatResult, targetsResult] = await Promise.all([
+    pool.query("SELECT value FROM settings WHERE key = 'last_cycle_at'"),
+    pool.query(`
+      SELECT
+        t.id,
+        t.name,
+        c.ok,
+        c.checked_at,
+        c.latency_ms,
+        c.served_by
+      FROM targets t
+      LEFT JOIN LATERAL (
+        SELECT ok, checked_at, latency_ms, served_by
+        FROM checks
+        WHERE target_id = t.id
+        ORDER BY checked_at DESC, id DESC
+        LIMIT 1
+      ) c ON true
+      WHERE t.enabled = true
+      ORDER BY t.id ASC
+    `),
+  ]);
+
+  const pollerLastCycle = heartbeatResult.rows[0]?.value ?? null;
+  const targets = targetsResult.rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    ok: row.ok ?? null,
+    checked_at: row.checked_at ?? null,
+    latency_ms: row.latency_ms ?? null,
+    served_by: row.served_by ?? null,
+  }));
+
+  return {
+    poller_last_cycle: pollerLastCycle,
+    targets,
+  };
+});
+
 const shutdown = async () => {
   try {
     await app.close();
