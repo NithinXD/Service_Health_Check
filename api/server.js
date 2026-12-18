@@ -110,6 +110,26 @@ app.get('/api/status/daily', async (request) => {
   return result.rows;
 });
 
+app.get('/api/status/served-by', async (request) => {
+  const hours = parseBoundedInt(request.query?.hours, 24, 1, 168);
+  const result = await pool.query(
+    `
+      SELECT
+        served_by,
+        COUNT(*)::int AS checks,
+        MAX(checked_at) AS last_seen
+      FROM checks
+      WHERE ok = true
+        AND served_by IS NOT NULL
+        AND checked_at >= NOW() - ($1::int * INTERVAL '1 hour')
+      GROUP BY served_by
+      ORDER BY served_by ASC
+    `,
+    [hours]
+  );
+  return result.rows;
+});
+
 const shutdown = async () => {
   try {
     await app.close();
